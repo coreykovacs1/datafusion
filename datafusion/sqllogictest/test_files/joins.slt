@@ -2858,6 +2858,37 @@ NULL 1970-01-04T00:00:00 789 ghi 1970-01-04 NULL 789 qwe
 NULL NULL NULL NULL NULL 1970-01-04T00:00:00 0 qwerty
 NULL NULL NULL NULL NULL NULL 100000 abcdefg
 
+# Pushing the projection below the sort merge join must not drop a column that
+# the join filter still needs (t2.c2 here). Instead the projection stays
+# above the join.
+query TT
+explain select t1.c1, t2.c1, t2.c3 from hashjoin_datatype_table_t1 t1 right join hashjoin_datatype_table_t2 t2 on t1.c1 = t2.c1 and t1.c2 < t2.c2
+----
+logical_plan
+01)Projection: t1.c1, t2.c1, t2.c3
+02)--Right Join: t1.c1 = t2.c1 Filter: t1.c2 < t2.c2
+03)----SubqueryAlias: t1
+04)------TableScan: hashjoin_datatype_table_t1 projection=[c1, c2]
+05)----SubqueryAlias: t2
+06)------TableScan: hashjoin_datatype_table_t2 projection=[c1, c2, c3]
+physical_plan
+01)ProjectionExec: expr=[c1@0 as c1, c1@2 as c1, c3@4 as c3]
+02)--SortMergeJoinExec: join_type=Right, on=[(c1@0, c1@0)], filter=c2@0 < c2@1
+03)----SortExec: expr=[c1@0 ASC], preserve_partitioning=[true]
+04)------RepartitionExec: partitioning=Hash([c1@0], 2), input_partitions=1
+05)--------DataSourceExec: partitions=1, partition_sizes=[1]
+06)----SortExec: expr=[c1@0 ASC], preserve_partitioning=[true]
+07)------RepartitionExec: partitioning=Hash([c1@0], 2), input_partitions=1
+08)--------DataSourceExec: partitions=1, partition_sizes=[1]
+
+query DDR rowsort
+select t1.c1, t2.c1, t2.c3 from hashjoin_datatype_table_t1 t1 right join hashjoin_datatype_table_t2 t2 on t1.c1 = t2.c1 and t1.c2 < t2.c2
+----
+NULL 1970-01-02 -123.12
+NULL 1970-01-04 789
+NULL NULL 0
+NULL NULL 100000
+
 # Regression test: projection optimization through SortMergeJoinExec must keep
 # JoinFilter columns available when the output projection does not select them.
 statement ok
